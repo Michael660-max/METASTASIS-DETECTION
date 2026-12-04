@@ -1,0 +1,29 @@
+[data]
+slides = "data/raw"
+metadata = "data/metadata/slides.csv"
+cache = "cache/resnet18"
+runs = "runs"
+
+[split]
+seed = 413
+validation_fraction = 0.20
+expected_official_train = 270
+expected_official_test = 129
+
+[encoder]
+name = "resnet18"
+weights = "IMAGENET1K_V1"
+frozen = true
+feature_dim = 512
+
+[model]
+embedding_dim = 128
+blocks = 2
+heads = 4
+feedforward_dim = 512
+dropout = 0.1
+classification_hidden_dim = 64
+
+[evaluation]
+primary_metric = "slide_auroc"
+initial_patch_budget = 1024
