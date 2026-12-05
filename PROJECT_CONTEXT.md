@@ -67,7 +67,24 @@ Local regression checks cover aligned sampling, deterministic reuse without redo
 
 The initial T4 run uni_seed413_trial01 completed ten epochs. Baseline validation AUROC was 0.791193. The best Transformer validation AUROC was 0.906250 at epoch 9, with training BCE 0.098243 and validation BCE 0.407155. The saved 54-slide prediction CSV reproduces both AUROC values. The final epoch had validation AUROC 0.894886. Checkpoints, settings, baseline coefficients, history, logs and validation predictions were verified in Volume /runs/uni_seed413_trial01/.
 
-Validation loss increased over epochs 6–8 while training loss decreased, indicating possible overfitting. A manual stop was requested after that trend was observed, but the short run had already completed all ten epochs. Epoch 9 subsequently recovered the highest validation AUROC, so the saved best checkpoint corresponds to epoch 9. Numerical loss and prediction checks remained finite throughout. The trainer now stops explicitly on non-finite training loss, validation loss or predictions. Final hyperparameter selection and held-out test evaluation remain pending.
+Validation loss increased over epochs 6–8 while training loss decreased, indicating possible overfitting. A manual stop was requested after that trend was observed, but the short run had already completed all ten epochs. Epoch 9 subsequently recovered the highest validation AUROC, so the saved best checkpoint corresponds to epoch 9. Numerical loss and prediction checks remained finite throughout. The trainer now stops explicitly on non-finite training loss, validation loss or predictions. The subsequent validation study is recorded below. Threshold selection and held-out test evaluation remain pending.
+
+## Small validation study · December 5, 2026
+
+The predeclared configs/validation_study.toml study completed six ten-epoch runs. It varied training seeds 413, 414 and 415 independently of the fixed sampling seed 413, with learning rates 0.0001 and 0.00003. All runs used the same 216 training and 54 validation slides and identical saved patch selections. The trainer caches development bags in container RAM. The source and settings hashes are recorded per run.
+
+| Learning rate | Seed 413 best AUROC | Seed 414 best AUROC | Seed 415 best AUROC | Mean ± sample SD |
+|---|---:|---:|---:|---:|
+| 0.0001 | 0.9247 | 0.9162 | 0.9219 | 0.9209 ± 0.0043 |
+| 0.00003 | 0.8494 | 0.8949 | 0.7699 | 0.8381 ± 0.0633 |
+
+Logistic regression validation AUROC for C values 0.01, 0.1, 1 and 10 was respectively 0.7841, 0.7855, 0.7912 and 0.7798. The selected baseline therefore retains C=1.
+
+The prespecified selection rule chooses the learning rate with highest mean best-checkpoint validation AUROC and nominates training seed 413 for that rate. It selects uni_validation_v1_lr0.0001_seed413, whose best checkpoint is epoch 5 with validation AUROC 0.924716 and BCE 0.347367. Individual run histories, checkpoints and predictions remain on the Modal Volume under /runs/. The aggregate study summary is under /studies/uni_validation_v1/summary.json and exported to report/validation_study.json.
+
+All six saved 54-slide prediction tables reproduced the reported AUROC. Their slide identities and reference labels matched, their manifest hashes agreed, and their recorded sampling seed was 413. All losses and predictions passed numerical checks. Three seeds quantify training variability on this fixed small validation set. The lower-rate runs may benefit from a longer training budget. GPU kernels can introduce variation between repeated runs with the same seed. These results support 0.0001 within the tested ten-epoch budget.
+
+Threshold selection and final held-out evaluation remain pending. The study read feature bags only for training and validation.
 
 ## Submission and evidence
 

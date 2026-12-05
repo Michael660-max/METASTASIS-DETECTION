@@ -94,3 +94,19 @@ Run local regression checks with:
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
+
+## Small validation study
+
+The predeclared plan in configs/validation_study.toml compares learning rates 0.0001 and 0.00003 across training seeds 413, 414 and 415, with ten epochs per run. Patch sampling remains seed 413 with a budget of 1,024 and the existing 216/54 development split. Logistic regression tests C values 0.01, 0.1, 1 and 10 on the same selected rows. The shared trainer caches development bags in container RAM during each trial.
+
+```bash
+modal run --detach infra/modal_app.py::study
+```
+
+One T4 runs the six trials sequentially. Each trial saves its best validation-AUROC checkpoint and paired validation predictions. The study selects a learning rate by the mean of best-checkpoint AUROC across the three seeds. It nominates that rate's seed-413 checkpoint as the representative model. The baseline uses the highest-validation-AUROC C, with grid order breaking ties. All runs check for non-finite losses and predictions.
+
+Results live under /studies/uni_validation_v1/ and individual trial outputs under /runs/uni_validation_v1_lr<rate>_seed<seed>/. summary.json records per-run metrics, mean and sample standard deviation across seeds, and the nominated run. Existing complete trials are reused after an interrupted study. An incomplete trial is flagged for inspection.
+
+Training seeds can also be set independently for a standalone run using --training-seed. The --seed argument selects the saved preparation.
+
+The study uses only training and validation feature bags. Final test evaluation follows model selection.

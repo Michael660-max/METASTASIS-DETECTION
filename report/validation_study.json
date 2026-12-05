@@ -1,0 +1,197 @@
+{
+  "plan": {
+    "name": "uni_validation_v1",
+    "training_seeds": [
+      413,
+      414,
+      415
+    ],
+    "learning_rates": [
+      0.0001,
+      3e-05
+    ],
+    "baseline_cs": [
+      0.01,
+      0.1,
+      1.0,
+      10.0
+    ],
+    "epochs": 10,
+    "patch_budget": 1024,
+    "sampling_seed": 413,
+    "selection": "highest mean best-checkpoint validation AUROC across the three training seeds",
+    "representative_seed": 413
+  },
+  "rates": [
+    {
+      "learning_rate": 0.0001,
+      "mean_auroc": 0.9209280303030303,
+      "std_auroc": 0.004339560317192984
+    },
+    {
+      "learning_rate": 3e-05,
+      "mean_auroc": 0.838068181818182,
+      "std_auroc": 0.06327004957761394
+    }
+  ],
+  "representative_run": "uni_validation_v1_lr0.0001_seed413",
+  "manifest_sha256": "1db0cf3fcf4bced6d3e18ce4a959885647dfd196a5275e869f673b8a9cc0cd23",
+  "runs": [
+    {
+      "run": "uni_validation_v1_lr0.0001_seed413",
+      "learning_rate": 0.0001,
+      "training_seed": 413,
+      "best_epoch": 5,
+      "validation_auroc": 0.9247159090909091,
+      "validation_bce": 0.3473671078681946,
+      "baseline_trials": [
+        {
+          "C": 0.01,
+          "validation_auroc": 0.7840909090909092
+        },
+        {
+          "C": 0.1,
+          "validation_auroc": 0.7855113636363636
+        },
+        {
+          "C": 1.0,
+          "validation_auroc": 0.7911931818181818
+        },
+        {
+          "C": 10.0,
+          "validation_auroc": 0.7798295454545454
+        }
+      ]
+    },
+    {
+      "run": "uni_validation_v1_lr0.0001_seed414",
+      "learning_rate": 0.0001,
+      "training_seed": 414,
+      "best_epoch": 9,
+      "validation_auroc": 0.9161931818181819,
+      "validation_bce": 0.30334392189979553,
+      "baseline_trials": [
+        {
+          "C": 0.01,
+          "validation_auroc": 0.7840909090909092
+        },
+        {
+          "C": 0.1,
+          "validation_auroc": 0.7855113636363636
+        },
+        {
+          "C": 1.0,
+          "validation_auroc": 0.7911931818181818
+        },
+        {
+          "C": 10.0,
+          "validation_auroc": 0.7798295454545454
+        }
+      ]
+    },
+    {
+      "run": "uni_validation_v1_lr0.0001_seed415",
+      "learning_rate": 0.0001,
+      "training_seed": 415,
+      "best_epoch": 9,
+      "validation_auroc": 0.921875,
+      "validation_bce": 0.3162071108818054,
+      "baseline_trials": [
+        {
+          "C": 0.01,
+          "validation_auroc": 0.7840909090909092
+        },
+        {
+          "C": 0.1,
+          "validation_auroc": 0.7855113636363636
+        },
+        {
+          "C": 1.0,
+          "validation_auroc": 0.7911931818181818
+        },
+        {
+          "C": 10.0,
+          "validation_auroc": 0.7798295454545454
+        }
+      ]
+    },
+    {
+      "run": "uni_validation_v1_lr3e-05_seed413",
+      "learning_rate": 3e-05,
+      "training_seed": 413,
+      "best_epoch": 10,
+      "validation_auroc": 0.8494318181818182,
+      "validation_bce": 0.41906026005744934,
+      "baseline_trials": [
+        {
+          "C": 0.01,
+          "validation_auroc": 0.7840909090909092
+        },
+        {
+          "C": 0.1,
+          "validation_auroc": 0.7855113636363636
+        },
+        {
+          "C": 1.0,
+          "validation_auroc": 0.7911931818181818
+        },
+        {
+          "C": 10.0,
+          "validation_auroc": 0.7798295454545454
+        }
+      ]
+    },
+    {
+      "run": "uni_validation_v1_lr3e-05_seed414",
+      "learning_rate": 3e-05,
+      "training_seed": 414,
+      "best_epoch": 10,
+      "validation_auroc": 0.8948863636363638,
+      "validation_bce": 0.43632519245147705,
+      "baseline_trials": [
+        {
+          "C": 0.01,
+          "validation_auroc": 0.7840909090909092
+        },
+        {
+          "C": 0.1,
+          "validation_auroc": 0.7855113636363636
+        },
+        {
+          "C": 1.0,
+          "validation_auroc": 0.7911931818181818
+        },
+        {
+          "C": 10.0,
+          "validation_auroc": 0.7798295454545454
+        }
+      ]
+    },
+    {
+      "run": "uni_validation_v1_lr3e-05_seed415",
+      "learning_rate": 3e-05,
+      "training_seed": 415,
+      "best_epoch": 9,
+      "validation_auroc": 0.7698863636363636,
+      "validation_bce": 0.6103618144989014,
+      "baseline_trials": [
+        {
+          "C": 0.01,
+          "validation_auroc": 0.7840909090909092
+        },
+        {
+          "C": 0.1,
+          "validation_auroc": 0.7855113636363636
+        },
+        {
+          "C": 1.0,
+          "validation_auroc": 0.7911931818181818
+        },
+        {
+          "C": 10.0,
+          "validation_auroc": 0.7798295454545454
+        }
+      ]
+    }
+  ]
+}

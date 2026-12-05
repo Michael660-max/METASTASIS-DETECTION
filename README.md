@@ -31,4 +31,6 @@ The dataset requires a Hugging Face token with accepted dataset conditions in th
 
 The initial run uni_seed413_trial01 completed ten epochs on a T4. On 54 validation slides, mean pooling plus logistic regression achieved AUROC 0.7912 and the best Transformer achieved 0.9062 at epoch 9. Both used the same selected patches. The 399 compact slide outputs occupy about 1.56 GiB on Modal. Training outputs are saved under /runs/uni_seed413_trial01/ in the Volume.
 
-Final training figures, tuning records and held-out results are pending. [Feature release](https://huggingface.co/datasets/kaczmarj/camelyon16-uni)
+A subsequent six-run validation study compared two learning rates across three training seeds, with fixed patches and splits. Best-checkpoint validation AUROC averaged **0.9209 ± 0.0043** (sample SD) at learning rate 0.0001 and **0.8381 ± 0.0633** at 0.00003. A four-value logistic regression sweep selected C=1, with AUROC 0.7912.
+
+The study's prespecified rule selects the 0.0001 learning rate and seed-413 checkpoint from epoch 5, which achieved validation AUROC 0.9247. [Aggregate study results](report/validation_study.json) and [project context](PROJECT_CONTEXT.md) contain the tuning evidence and limitations. Threshold selection, final training figures and held-out results are pending. [Feature release](https://huggingface.co/datasets/kaczmarj/camelyon16-uni)
