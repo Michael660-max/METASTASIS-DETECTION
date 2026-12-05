@@ -1,0 +1,9 @@
+name = "uni_validation_v1"
+training_seeds = [413, 414, 415]
+learning_rates = [0.0001, 0.00003]
+baseline_cs = [0.01, 0.1, 1.0, 10.0]
+epochs = 10
+patch_budget = 1024
+sampling_seed = 413
+selection = "highest mean best-checkpoint validation AUROC across the three training seeds"
+representative_seed = 413

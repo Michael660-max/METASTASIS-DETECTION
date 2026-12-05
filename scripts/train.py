@@ -33,15 +33,20 @@ def train(args, config, persist=lambda: None):
         preparation = json.loads(preparation_path.read_text())
         seed = preparation["sampling_seed"]
         config = dict(config, preparation=preparation)
-    rng = np.random.default_rng(seed)
-    torch.manual_seed(seed)
+    sampling_seed = seed
+    training_seed = getattr(args, "training_seed", None)
+    if training_seed is None:
+        training_seed = seed
+    rng = np.random.default_rng(training_seed)
+    torch.manual_seed(training_seed)
     budget = config["evaluation"]["initial_patch_budget"] if args.patches is None else args.patches
     if budget < 1 or args.epochs < 1:
         raise ValueError("Epochs and patch budget must be positive")
     out = args.output
     out.mkdir(parents=True, exist_ok=False)
     settings = dict(epochs=args.epochs, patches=budget, device=args.device, seed=seed,
-                    learning_rate=args.lr, batch_size=1, logistic_C=1.0, config=config)
+                    learning_rate=args.lr, batch_size=1, training_seed=training_seed,
+                    sampling_seed=sampling_seed, config=config)
     settings["manifest_sha256"] = hashlib.sha256((data / "manifest.csv").read_bytes()).hexdigest()
     try:
         revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
@@ -61,20 +66,34 @@ def train(args, config, persist=lambda: None):
         with (out / "training.log").open("a") as stream:
             stream.write(message + "\n")
 
+    bags = {row["slide_id"]: load_bag(data, row["slide_id"], budget, sampling_seed)
+            for group in groups for row in group}
+
     def bag(row):
-        return load_bag(data, row["slide_id"], budget, seed)
+        return bags[row["slide_id"]]
 
     mean_features = [np.stack([bag(r)[0].mean(0).numpy() for r in group]) for group in groups]
     persist()
     y_train, y_val = [[int(r["label"]) for r in group] for group in groups]
-    baseline = make_pipeline(StandardScaler(), LogisticRegression(C=1.0, max_iter=2000))
-    baseline.fit(mean_features[0], y_train)
-    scaler, classifier = baseline.steps[0][1], baseline.steps[1][1]
-    np.savez(out / "baseline.npz", mean=scaler.mean_, scale=scaler.scale_,
-             coef=classifier.coef_, intercept=classifier.intercept_, classes=classifier.classes_)
-    baseline_scores = baseline.predict_proba(mean_features[1])[:, 1]
-    metric = roc_auc_score(y_val, baseline_scores)
-    log(f"Validation baseline AUROC {metric:.4f}")
+    candidates = getattr(args, "baseline_cs", [1.0])
+    baseline_trials = []
+    best_baseline_auc = -1
+    for regularization in candidates:
+        baseline = make_pipeline(StandardScaler(), LogisticRegression(C=regularization, max_iter=2000))
+        baseline.fit(mean_features[0], y_train)
+        scores = baseline.predict_proba(mean_features[1])[:, 1]
+        auc = roc_auc_score(y_val, scores)
+        baseline_trials.append(dict(C=regularization, validation_auroc=auc))
+        if auc > best_baseline_auc:
+            best_baseline_auc = auc
+            baseline_scores = scores
+            scaler, classifier = baseline.steps[0][1], baseline.steps[1][1]
+            np.savez(out / "baseline.npz", mean=scaler.mean_, scale=scaler.scale_,
+                     coef=classifier.coef_, intercept=classifier.intercept_, classes=classifier.classes_)
+            settings["logistic_C"] = regularization
+    settings["baseline_trials"] = baseline_trials
+    (out / "settings.json").write_text(json.dumps(settings, indent=2))
+    log(f"Validation baseline AUROC {best_baseline_auc:.4f} (C={settings['logistic_C']})")
 
     model = SlideTransformer(config).to(args.device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
@@ -132,6 +151,8 @@ if __name__ == "__main__":
     parser.add_argument("--patches", type=int)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--training-seed", type=int)
+    parser.add_argument("--baseline-cs", type=float, nargs="+", default=[1.0])
     args = parser.parse_args()
     with (ROOT / "configs/project.toml").open("rb") as stream:
         train(args, tomllib.load(stream))

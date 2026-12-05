@@ -100,7 +100,7 @@ def prepare(patch_budget: int = 1024, seed: int = 413, limit: int = 3):
 @app.function(image=image, volumes={str(MOUNT): volume}, gpu="T4", cpu=2,
               memory=8192, timeout=24 * 60 * 60, max_containers=1)
 def train(run_name: str, patch_budget: int = 1024, seed: int = 413, epochs: int = 10,
-          learning_rate: float = 0.0001):
+          learning_rate: float = 0.0001, training_seed: int = 413):
     from argparse import Namespace
     from metastasis.preparation import verify_compact
     sys.path.insert(0, "/app/scripts")
@@ -120,9 +120,79 @@ def train(run_name: str, patch_budget: int = 1024, seed: int = 413, epochs: int 
         config = tomllib.load(stream)
     output = MOUNT / "runs" / run_name
     args = Namespace(root=root, output=output, epochs=epochs, patches=patch_budget,
-                     lr=learning_rate, device="cuda")
+                     lr=learning_rate, device="cuda", training_seed=training_seed)
     try:
         train_models(args, config, persist=volume.commit)
     finally:
         volume.commit()
     return str(output)
+
+
+@app.function(image=image, volumes={str(MOUNT): volume}, gpu="T4", cpu=2,
+              memory=8192, timeout=24 * 60 * 60, max_containers=1)
+def study():
+    """Run the predeclared validation grid sequentially on one GPU."""
+    from argparse import Namespace
+    import hashlib
+    import numpy as np
+    sys.path.insert(0, "/app/scripts")
+    from train import train as train_models
+    with Path("/app/configs/project.toml").open("rb") as stream:
+        config = tomllib.load(stream)
+    with Path("/app/configs/validation_study.toml").open("rb") as stream:
+        plan = tomllib.load(stream)
+    settings, root = settings_for(plan["patch_budget"], plan["sampling_seed"])
+    study_root = MOUNT / "studies" / plan["name"]
+    study_root.mkdir(parents=True, exist_ok=True)
+    plan_text = json.dumps(plan, sort_keys=True, indent=2)
+    plan_path = study_root / "plan.json"
+    if plan_path.exists() and plan_path.read_text() != plan_text:
+        raise ValueError("Existing study has a different plan")
+    atomic_text(plan_path, plan_text)
+    volume.commit()
+    results = []
+    manifest_hash = hashlib.sha256((root / "manifest.csv").read_bytes()).hexdigest()
+    for rate in plan["learning_rates"]:
+        for seed in plan["training_seeds"]:
+            run_name = f"{plan['name']}_lr{rate}_seed{seed}"
+            output = MOUNT / "runs" / run_name
+            marker = output / "complete.json"
+            if not marker.exists():
+                if output.exists():
+                    raise RuntimeError(f"Incomplete run requires inspection: {output}")
+                args = Namespace(root=root, output=output, epochs=plan["epochs"],
+                                 patches=plan["patch_budget"], lr=rate, device="cuda",
+                                 training_seed=seed, baseline_cs=plan["baseline_cs"])
+                try:
+                    train_models(args, config, persist=volume.commit)
+                    atomic_text(marker, json.dumps({"finished": True}))
+                finally:
+                    volume.commit()
+            with (output / "history.csv").open() as stream:
+                history = list(csv.DictReader(stream))
+            run_settings = json.loads((output / "settings.json").read_text())
+            if run_settings["manifest_sha256"] != manifest_hash:
+                raise ValueError("Run used a different slide manifest")
+            best = max(history, key=lambda row: float(row["validation_auroc"]))
+            result = dict(run=run_name, learning_rate=rate, training_seed=seed,
+                          best_epoch=int(best["epoch"]), validation_auroc=float(best["validation_auroc"]),
+                          validation_bce=float(best["validation_bce"]),
+                          baseline_trials=run_settings["baseline_trials"])
+            results.append(result)
+            atomic_text(study_root / "runs.json", json.dumps(results, indent=2))
+            volume.commit()
+            print(json.dumps(result), flush=True)
+    rates = []
+    for rate in plan["learning_rates"]:
+        scores = [r["validation_auroc"] for r in results if r["learning_rate"] == rate]
+        rates.append(dict(learning_rate=rate, mean_auroc=float(np.mean(scores)),
+                          std_auroc=float(np.std(scores, ddof=1))))
+    winner = max(rates, key=lambda row: row["mean_auroc"])
+    nominated = next(r["run"] for r in results if r["learning_rate"] == winner["learning_rate"]
+                     and r["training_seed"] == plan["representative_seed"])
+    summary = dict(plan=plan, rates=rates, representative_run=nominated,
+                   manifest_sha256=manifest_hash, runs=results)
+    atomic_text(study_root / "summary.json", json.dumps(summary, indent=2))
+    volume.commit()
+    print(json.dumps(summary, indent=2), flush=True)
+    return summary
