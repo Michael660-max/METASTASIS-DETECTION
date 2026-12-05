@@ -96,6 +96,9 @@ def train(args, config, persist=lambda: None):
                 optimizer.zero_grad()
                 pred = logit(groups[0][i])
                 loss = criterion(pred, pred.new_tensor([y_train[i]]))
+                if not torch.isfinite(loss):
+                    log(f"Stopping at epoch {epoch}: non-finite training loss on {groups[0][i]['slide_id']}")
+                    raise RuntimeError("Non-finite training loss")
                 loss.backward()
                 optimizer.step()
                 losses.append(loss.item())
@@ -104,6 +107,9 @@ def train(args, config, persist=lambda: None):
                 logits = torch.cat([logit(r) for r in groups[1]])
                 val_loss = criterion(logits, logits.new_tensor(y_val)).item()
                 scores = logits.sigmoid().cpu().numpy()
+            if not np.isfinite(val_loss) or not np.isfinite(scores).all():
+                log(f"Stopping at epoch {epoch}: non-finite validation loss or predictions")
+                raise RuntimeError("Non-finite validation output")
             auc = roc_auc_score(y_val, scores)
             writer.writerow([epoch, np.mean(losses), val_loss, auc])
             file.flush()
