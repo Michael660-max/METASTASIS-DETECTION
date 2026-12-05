@@ -29,4 +29,6 @@ modal run --detach infra/modal_app.py::train --run-name uni_seed413_trial01 --ep
 
 The dataset requires a Hugging Face token with accepted dataset conditions in the Modal Secret huggingface-secret. Bulk preparation verifies the pilot first. [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) records the current implementation and submission evidence still required.
 
-Final training curves, tuning records and held-out results are pending. [Feature release](https://huggingface.co/datasets/kaczmarj/camelyon16-uni)
+The initial run uni_seed413_trial01 completed ten epochs on a T4. On 54 validation slides, mean pooling plus logistic regression achieved AUROC 0.7912 and the best Transformer achieved 0.9062 at epoch 9. Both used the same selected patches. The 399 compact slide outputs occupy about 1.56 GiB on Modal. Training outputs are saved under /runs/uni_seed413_trial01/ in the Volume.
+
+Final training figures, tuning records and held-out results are pending. [Feature release](https://huggingface.co/datasets/kaczmarj/camelyon16-uni)

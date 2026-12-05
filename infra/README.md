@@ -28,7 +28,7 @@ Each slide downloads directly from Hugging Face into ephemeral Modal container s
 
 The compact output is re-opened and checked, committed to the Volume, and checked again before the temporary originals are cleaned up. HTTP streaming writes directly to scratch, so the Hugging Face file cache holds no duplicate copy of the original files. A checksum failure or interrupted slide can be retried. Completed slides are verified and reused. An interrupted slide restarts its own two downloads. A single preparation container serializes writes.
 
-The initial pilot successfully checked the release inventory and saved the 399-row manifest under /prepared/88392292cf2a0125/. The existing token then received HTTP 403 on the first embedding. Update the Secret's gated-dataset permissions before rerunning. The alternate hf-token Secret lacks HF_TOKEN.
+After the Secret update, the three-slide pilot completed successfully on December 5, 2026. A second run reused all three verified outputs. The settings and 399-row manifest are stored under /prepared/88392292cf2a0125/.
 
 Repeat the pilot command to verify reuse. Once the pilot has succeeded, ingest the full inventory:
 
@@ -74,6 +74,8 @@ The Volume stores settings and source hashes, the manifest checksum, baseline sc
 | Modal ephemeral scratch | One slide's original .pt and .h5 during CPU preparation |
 | Volume /prepared/<settings-id>/ | preparation.json, manifest.csv, slides/<id>.npz, pilot.json, progress.json |
 | Volume /runs/<run-name>/ | Checkpoints, logs, settings and validation predictions |
+
+The default preparation has been completed and verified for all 399 slides under /prepared/88392292cf2a0125/. Its compact files occupy about 1.56 GiB. Initial run uni_seed413_trial01 completed ten epochs and saved all listed training outputs. Validation AUROC was 0.7912 for logistic regression and 0.9062 for the best Transformer (epoch 9). Use a fresh run name for subsequent experiments.
 
 The settings ID is printed by preparation. It hashes the dataset revision, patch budget, seed, coordinate rule and split settings. Each bag contains features, raw and normalized coordinates, source row indices, original slide bounds and provenance metadata. Source WSIs and tumour masks are unnecessary for these jobs.
 
