@@ -196,3 +196,23 @@ def study():
     volume.commit()
     print(json.dumps(summary, indent=2), flush=True)
     return summary
+
+
+@app.function(image=image, volumes={str(MOUNT): volume}, gpu="T4", cpu=2,
+              memory=8192, timeout=60 * 60, max_containers=1)
+def evaluate():
+    """Evaluate the validation-study representative using frozen validation thresholds."""
+    sys.path.insert(0, "/app/scripts")
+    from evaluate import evaluate as evaluate_models
+    study_root = MOUNT / "studies" / "uni_validation_v1"
+    study_summary = json.loads((study_root / "summary.json").read_text())
+    plan = study_summary["plan"]
+    settings, root = settings_for(plan["patch_budget"], plan["sampling_seed"])
+    run = MOUNT / "runs" / study_summary["representative_run"]
+    output = MOUNT / "evaluations" / plan["name"]
+    if (output / "summary.json").exists():
+        return json.loads((output / "summary.json").read_text())
+    try:
+        return evaluate_models(root, run, output, study_summary, "cuda", volume.commit)
+    finally:
+        volume.commit()
