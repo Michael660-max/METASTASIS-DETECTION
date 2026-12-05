@@ -63,7 +63,7 @@ modal run --detach infra/modal_app.py::train --run-name uni_2048_trial01 --patch
 
 The shared loader checks preparation settings and returns the saved features and normalized coordinates. The Transformer uses these rows directly. Logistic regression uses their mean, with training-only standardization. Fixed patch selections are used across epochs. The trainer reads only train and validation bags.
 
-The Volume stores settings and source hashes, the manifest checksum, baseline scaler and coefficients, the best Transformer checkpoint, epoch history, training.log, and paired validation predictions. Files are committed after each epoch and in the wrapper's final cleanup. Training reruns use a new run name. Optimizer resumption and final test evaluation are pending additions.
+The Volume stores settings and source hashes, the manifest checksum, baseline scaler and coefficients, the best Transformer checkpoint, epoch history, training.log, and paired validation predictions. Files are committed after each epoch and in the wrapper's final cleanup. Training reruns use a new run name. Optimizer resumption remains pending. The held-out evaluation workflow is documented below.
 
 ## Files and results
 
@@ -110,3 +110,15 @@ Results live under /studies/uni_validation_v1/ and individual trial outputs unde
 Training seeds can also be set independently for a standalone run using --training-seed. The --seed argument selects the saved preparation.
 
 The study uses only training and validation feature bags. Final test evaluation follows model selection.
+
+## Held-out evaluation
+
+The evaluation entrypoint loads the validation study's representative run and reproduces its saved validation predictions. For each model, it maximizes validation F1, breaking ties by sensitivity and then the highest threshold. The decision rule is probability greater than or equal to the threshold. It persists selection.json with model hashes, manifest hash, thresholds and validation metrics before reading test feature bags.
+
+```bash
+modal run --detach infra/modal_app.py::evaluate
+```
+
+The fixed models then predict all 129 official test slides using the same saved patch rows. Outputs live under /evaluations/uni_validation_v1/: selection.json, test_predictions.csv and summary.json. Metrics include AUROC, sensitivity, specificity, false-positive rate, precision, accuracy, F1 and confusion counts. AUROC intervals and the Transformer-minus-baseline difference interval use a paired class-stratified percentile bootstrap with 2,000 resamples and seed 413. The intervals describe test-slide sampling uncertainty.
+
+Completed evaluations return the saved summary. Subsequent model changes require disclosure that the official test results have already been examined.

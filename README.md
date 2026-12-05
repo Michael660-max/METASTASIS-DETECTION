@@ -33,4 +33,16 @@ The initial run uni_seed413_trial01 completed ten epochs on a T4. On 54 validati
 
 A subsequent six-run validation study compared two learning rates across three training seeds, with fixed patches and splits. Best-checkpoint validation AUROC averaged **0.9209 ± 0.0043** (sample SD) at learning rate 0.0001 and **0.8381 ± 0.0633** at 0.00003. A four-value logistic regression sweep selected C=1, with AUROC 0.7912.
 
-The study's prespecified rule selects the 0.0001 learning rate and seed-413 checkpoint from epoch 5, which achieved validation AUROC 0.9247. [Aggregate study results](report/validation_study.json) and [project context](PROJECT_CONTEXT.md) contain the tuning evidence and limitations. Threshold selection, final training figures and held-out results are pending. [Feature release](https://huggingface.co/datasets/kaczmarj/camelyon16-uni)
+The study's prespecified rule selects the 0.0001 learning rate and seed-413 checkpoint from epoch 5, which achieved validation AUROC 0.9247. [Aggregate study results](report/validation_study.json) and [project context](PROJECT_CONTEXT.md) contain the tuning evidence and limitations. Held-out evaluation is complete on 129 official test slides. Thresholds were chosen by maximizing validation F1 before test inference.
+
+| Test metric | Transformer | Logistic regression |
+|---|---:|---:|
+| AUROC | 0.8735 | 0.7222 |
+| Sensitivity | 0.7143 | 0.7143 |
+| Specificity | 0.9750 | 0.6125 |
+| Precision | 0.9459 | 0.5303 |
+| F1 | 0.8140 | 0.6087 |
+| True positives / false negatives | 35 / 14 | 35 / 14 |
+| True negatives / false positives | 78 / 2 | 49 / 31 |
+
+The Transformer reduces false positives substantially while both models miss 14 positive slides at their selected thresholds. The paired AUROC difference is 0.1513 with bootstrap 95% interval 0.0699–0.2424. [Aggregate test results](report/test_evaluation.json) include thresholds, confidence intervals and provenance. Final training figures and qualitative test-example analysis remain pending. [Feature release](https://huggingface.co/datasets/kaczmarj/camelyon16-uni)

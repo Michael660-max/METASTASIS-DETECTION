@@ -1,0 +1,95 @@
+{
+  "selection": {
+    "run": "uni_validation_v1_lr0.0001_seed413",
+    "checkpoint_sha256": "1fbb633204570a0dca8969b2f3b6826a05d83e1f23bbe5c55aa902f06746d677",
+    "baseline_sha256": "7c6fc2996dbb965d54309d7d6c405298aa1332e82e07a461c817caaa868d95aa",
+    "settings_sha256": "fb9c4cfab00dcd7b8783da70f132eb826f75c9186a8180ddaf5cfcbc0dc69721",
+    "manifest_sha256": "1db0cf3fcf4bced6d3e18ce4a959885647dfd196a5275e869f673b8a9cc0cd23",
+    "rule": "maximize validation F1; ties maximize sensitivity, then threshold; prediction is probability >= threshold",
+    "thresholds": {
+      "baseline": 0.029659075236688454,
+      "transformer": 0.9292929768562317
+    },
+    "validation": {
+      "baseline": {
+        "auroc": 0.7911931818181818,
+        "threshold": 0.029659075236688454,
+        "accuracy": 0.6666666666666666,
+        "sensitivity": 0.9090909090909091,
+        "specificity": 0.5,
+        "false_positive_rate": 0.5,
+        "precision": 0.5555555555555556,
+        "f1": 0.6896551724137931,
+        "true_negative": 16,
+        "false_positive": 16,
+        "false_negative": 2,
+        "true_positive": 20
+      },
+      "transformer": {
+        "auroc": 0.9247159090909091,
+        "threshold": 0.9292929768562317,
+        "accuracy": 0.9259259259259259,
+        "sensitivity": 0.8636363636363636,
+        "specificity": 0.96875,
+        "false_positive_rate": 0.03125,
+        "precision": 0.95,
+        "f1": 0.9047619047619048,
+        "true_negative": 31,
+        "false_positive": 1,
+        "false_negative": 3,
+        "true_positive": 19
+      }
+    }
+  },
+  "test_count": 129,
+  "positive": 49,
+  "negative": 80,
+  "metrics": {
+    "baseline": {
+      "auroc": 0.7221938775510205,
+      "threshold": 0.029659075236688454,
+      "accuracy": 0.6511627906976745,
+      "sensitivity": 0.7142857142857143,
+      "specificity": 0.6125,
+      "false_positive_rate": 0.3875,
+      "precision": 0.5303030303030303,
+      "f1": 0.6086956521739131,
+      "true_negative": 49,
+      "false_positive": 31,
+      "false_negative": 14,
+      "true_positive": 35,
+      "auroc_ci95": [
+        0.6237053571428572,
+        0.8081696428571429
+      ]
+    },
+    "transformer": {
+      "auroc": 0.873469387755102,
+      "threshold": 0.9292929768562317,
+      "accuracy": 0.875968992248062,
+      "sensitivity": 0.7142857142857143,
+      "specificity": 0.975,
+      "false_positive_rate": 0.025,
+      "precision": 0.9459459459459459,
+      "f1": 0.813953488372093,
+      "true_negative": 78,
+      "false_positive": 2,
+      "false_negative": 14,
+      "true_positive": 35,
+      "auroc_ci95": [
+        0.7982015306122451,
+        0.939547193877551
+      ]
+    }
+  },
+  "auroc_difference": 0.15127551020408148,
+  "auroc_difference_ci95": [
+    0.06989158163265306,
+    0.2423660714285714
+  ],
+  "bootstrap": {
+    "replicates": 2000,
+    "seed": 413,
+    "method": "paired class-stratified percentile"
+  }
+}
