@@ -102,8 +102,8 @@ def main():
     with args.config.open("rb") as stream:
         config = tomllib.load(stream)
     report = audit(
-        args.slides or ROOT / config["data"]["slides"],
-        args.metadata or ROOT / config["data"]["metadata"],
+        args.slides or ROOT / config["data"].get("slides", "data/raw"),
+        args.metadata or ROOT / config["data"].get("metadata", "data/metadata/slides.csv"),
         {part: config["split"][f"expected_official_{part}"] for part in ("train", "test")},
     )
     print(json.dumps(report, indent=2))

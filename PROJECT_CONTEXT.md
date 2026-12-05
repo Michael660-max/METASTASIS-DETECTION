@@ -1,55 +1,69 @@
 # CSC413 final project context
 
-## Scope and starting point · December 3, 2026
+## Repository audit and active workflow · December 5, 2026
 
-The local repository contained only Git metadata. The configured GitHub remote advertised no refs. The supplied proposal, *Learning Across Tissue Patches: Transformer-Based Metastasis Detection*, describes 1,024-dimensional precomputed UNI features. The team’s current design starts with raw CAMELYON16 slides and computes 512-dimensional frozen ResNet18 features. UNI feature counts, patch statistics and licensing statements from the proposal describe a different feature release. Recompute statistics and document the sources and terms of the raw slides and weights used here.
+The initial main commit supplied the Transformer and raw-slide setup. Local work subsequently added a torchmil UNI downloader and training script. This update integrates the existing Transformer and trainer with **kaczmarj/camelyon16-uni** on Modal, as requested. Earlier inventory and download scripts remain available for their original experiments. The active commands below use the Kaczmarzyk release.
 
-This setup includes a data inventory script, a configuration, a PyTorch slide classifier, dependencies and experiment conventions. The data, extracted features, trained checkpoints, metrics and final report have yet to be supplied or produced. TA proposal feedback was not supplied. Record the actual feedback and the revisions addressing it when available.
+The proposal describes precomputed UNI patch embeddings plus spatial coordinates, a small Transformer, and mean pooling followed by logistic regression. Both models now share a loader for one saved patch subset per slide. The final project requirements remain recorded below. TA proposal feedback has not been supplied. Add the actual feedback and revision record when available.
 
-## Reproduce the setup
+## Release and labels
 
-Run from the repository root with Python 3.11:
+The configuration pins dataset **kaczmarj/camelyon16-uni** at revision **4f795b7392aef72bd1098a659cc30d27ab823061**. The publisher provides one N × 1,024 UNI tensor under embeddings/<slide>.pt and one aligned coordinate dataset under patches/patches/<slide>.h5. The dataset card states that patches are 128 × 128 µm, extracted using a modified CLAM pipeline, and rows have the same order in both files. The HDF5 coordinate dataset records patch size in pixels. Its licence is CC BY-NC-SA 4.0 for non-commercial academic research with attribution. Access requires acceptance of the Hugging Face conditions. [Feature release](https://huggingface.co/datasets/kaczmarj/camelyon16-uni) · [Pinned files](https://huggingface.co/datasets/kaczmarj/camelyon16-uni/tree/4f795b7392aef72bd1098a659cc30d27ab823061)
+
+Preparation reads the official CAMELYON16 reference CSV and verifies its SHA-256, 12c526868219a5c54931ac052057c6e9ad05df3b67d2b5dadf22ec8aa764601c. It requires exact agreement among official reference IDs, embedding IDs and coordinate IDs. It verifies filename-derived development labels against the official type, and uses the official type for test labels. It requires 159 normal and 111 positive development slides plus 80 normal and 49 positive test slides. The official release corrected normal_086 to tumor_111 and removed duplicate test_049. [Official reference](https://camelyon-dataset.s3.amazonaws.com/CAMELYON16/evaluation/reference.csv) · [Release corrections](https://camelyon-dataset.s3.amazonaws.com/CAMELYON16/README.md)
+
+Development slides are stratified by label and official centre with seed 413. They produce 216 training slides (127 normal, 89 positive) and 54 validation slides (32 normal, 22 positive). All 129 official test slides retain their partition. Each slide's patches stay together. Patient IDs are absent from these metadata files, limiting verification of patient independence.
+
+## Modal setup and execution
+
+The complete authentication, commands and storage layout are in [infra/README.md](infra/README.md). The Modal app is csc413-camelyon16, and its persistent Volume is csc413-camelyon16. Install the pinned requirements locally for the CLI. Modal builds the same Python 3.11 dependencies remotely and uploads only the source, scripts and configuration.
+
+The CPU job reads HF_TOKEN from the Modal Secret huggingface-secret. For another Secret name, set CAMELYON_HF_SECRET in the local shell invoking Modal. Approve the dataset conditions and ensure the token can read this gated dataset. Credentials stay in the Secret and are read inside the preparation container.
 
 ```bash
-python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pip check
-mkdir -p data/raw data/metadata
-python scripts/audit_data.py
+modal profile current
+modal run infra/modal_app.py::prepare --limit 3
+modal run --detach infra/modal_app.py::prepare --limit 0
+modal run --detach infra/modal_app.py::train --run-name uni_seed413_trial01 --epochs 10
 ```
 
-Place only whole-slide images in the slide tree (keep masks separately). For another storage volume, use `python scripts/audit_data.py --slides /path/to/slides --metadata /path/to/slides.csv`. Build the CSV from the release inventory and reference labels using the header in `configs/slides.example.csv`. Use the filename stem as slide_id, train or test as official_partition, and 0 (normal) or 1 (metastasis) as label. Use documented patient and centre identifiers when available and leave unknown values blank. Preserve the source and version of each metadata mapping locally.
+Run the three-slide pilot first and repeat it to check reuse. Bulk preparation requires its verified pilot marker. Default pilot slides are normal_001, tumor_001 and test_001. Metadata for the entire cohort is prepared before the pilot starts.
 
-The audit reads the slide tree recursively, matches IDs case-insensitively, hashes complete files for identical content, checks label encoding, and reports partition counts and patient-ID coverage. Hashing a full WSI collection can take time. Missing inputs, file/metadata mismatches, duplicate IDs or content, and known cross-partition patient overlap produce a nonzero exit. Inspect official checksums and verify WSI readability before extraction. Byte hashes detect exact copies only. A successful audit of a subset does not establish cohort completeness.
+## Preparation and persistence
 
-## Cohort and split decisions
+For each slide, direct authenticated HTTP streaming downloads its two original files into temporary Modal container storage. It checks file sizes and LFS checksums where present, tensor dimension, finite values and alignment with coordinates. Sampling takes up to 1,024 rows without replacement using a NumPy PCG64 generator seeded from SHA-256 of the seed and slide ID. The sampler uses no tumour annotations.
 
-Plan for approximately 216 training, 54 validation and 129 official test slides. The challenge data page lists 130 test slides. The published evaluation used 129. The proposal also gives 111 positive training slides from release filenames, versus 110 in the original evaluation. Reconcile actual IDs, labels and exclusions against the official release before assigning splits. [Challenge data](https://camelyon16.grand-challenge.org/Data/) · [Published evaluation](https://jamanetwork.com/journals/jama/fullarticle/2665774)
+Each saved NPZ includes float32 features, raw coordinates, normalized coordinates, selected source indices, the full-slide coordinate origin and scale, original patch count, physical-patch pixel size and source checksums. The settings record the dataset revision, 1,024 feature dimensions, budget, seed, sampling algorithm, reference checksum and coordinate normalization rule. Subtract the full-slide coordinate minima and divide by the larger axis extent, with scale at least one.
 
-Keep every official test slide in its original partition. Within official training, target an 80/20 division with seed 413, grouping known patients and balancing label and centre where feasible. Investigate any known cross-partition overlap. If patient IDs are unavailable, split by slide, keep every patch from each slide together, and disclose the limits of patient-level leakage checks. Save the exact manifest and per-partition counts, including exclusions and reasons. Fit scalers, choose hyperparameters and set the decision threshold using development data. Open test predictions only after selection.
+The job reopens and verifies the staged compact output, atomically renames it, commits the Volume and verifies the final file before cleaning up temporary originals. HTTP streaming bypasses the Hugging Face download cache. Successfully prepared slides are verified and reused after interruption. A failed slide restarts its own two-file preparation. One CPU container serializes preparation writes.
 
-## Pipeline and open implementation decisions
+A different budget or seed creates a new settings-derived directory. Supply matching --patch-budget and --seed arguments to preparation and training. The shared loader checks these settings and returns the saved rows unchanged for both classifiers.
 
-1. Extract tissue patches using OpenSlide. Select physical patch size, resolution, stride, tissue-mask rule and minimum tissue fraction on development slides. Record scanner resolution, number of accepted patches and slides with no usable tissue. Decide whether any augmentation is compatible with the frozen cache.
-2. Run torchvision ResNet18 with IMAGENET1K_V1 weights in evaluation mode, with the matching image transform and gradient tracking disabled. Use global average pooled features before the classifier. Cache one matrix of shape N × 512 and one aligned N × 2 matrix of level-zero top-left coordinates per slide. Record extraction settings, weights and code revision alongside the cache.
-3. Normalize coordinates relative to the tissue extent of the entire slide, using a shared longest-axis scale and handling zero extent. Select aligned rows of features and coordinates. Start with up to 1,024 patches per slide, resampling during training and using identical seeded subsets across models for evaluation. Record subset IDs or sampling seeds.
-4. The implemented classifier projects 512→128 and adds a 2→128→128 coordinate MLP with ReLU. A learned CLS token passes through two Transformer encoder blocks with four heads, feed-forward width 512, ReLU and dropout 0.1. A 128→64→1 ReLU head reads CLS. Use binary cross-entropy with logits for training and sigmoid for inference. The cache excludes the frozen backbone from optimizer state.
-5. Fit logistic regression on mean-pooled identical patch features after training-only standardization. Choose its regularization on validation. For the Transformer, record optimizer, learning rate, weight decay, batch size, epoch budget, checkpoint criterion, stopping rule and seed. Compare coordinate ablation and patch budget if feasible. Separate the effects of changing model capacity from claims about attention.
-6. Report slide AUROC, confusion counts, sensitivity, specificity or false-positive rate, precision, accuracy and F1 at a validation-selected threshold. Compare both models on the same slides. Examine whether sparse tumour coverage or scanner differences plausibly explain errors and distinguish hypotheses from verified slide findings.
+## Training and outputs
 
-## Repository and experiment outputs
+The existing classifier projects 1,024→128 and adds a 2→128→128 ReLU spatial MLP. A learned CLS token passes through two encoder blocks with four heads, feed-forward width 512 and dropout 0.1. A 128→64→1 ReLU head predicts one slide logit. It has 553,089 trainable parameters. Frozen UNI computation is represented by the released features.
 
-| Location | Purpose |
+The starting trainer uses slide batch size one, AdamW with learning rate 0.0001 and weight decay 0.01, BCEWithLogitsLoss and ten epochs. It selects the earliest highest-validation-AUROC checkpoint. The baseline standardizes training means and fits L2 logistic regression with C=1. These settings need validation-based tuning for the final experiment.
+
+The Modal GPU wrapper requests one T4. It verifies all development and validation compact bags before fitting the models. The baseline averages exactly the saved feature rows used by the Transformer. Fixed subsets are shared across epochs. This differs from the proposal's proposed epoch resampling and must be described in the report. The primary comparison assesses the full spatial aggregation model against mean pooling. It cannot isolate attention independently of capacity.
+
+| Location | Contents |
 |---|---|
-| configs/ | Shared defaults and input schema |
-| scripts/ | Runnable inventory audit and future pipeline entry points |
-| src/metastasis/ | Slide classifier and future reusable pipeline components |
-| data/, cache/ | Local inputs, manifests and derived features, ignored by Git |
-| runs/ | Local experimental outputs, ignored by Git |
-| report/ | Final manuscript, references and curated evidence |
+| Local repository | Source code, requirements, configuration, documents and regression checks |
+| Modal ephemeral scratch | One slide's original feature tensor and coordinate file during preparation |
+| Volume /prepared/<settings-id>/ | Cohort manifest, settings, compact per-slide NPZ files, pilot verification and progress summary |
+| Volume /runs/<run-name>/ | Model checkpoint, baseline scaler and coefficients, epoch history, training.log, source and manifest hashes, paired validation predictions |
+| report/ | Curated small submission figures, tables and manuscript once produced |
 
-Use a new run directory such as `runs/2026-12-03_transformer_seed413_trial01/` per experiment. Save the resolved config, Git revision, environment versions, device, split and cache identifiers, training history by epoch, best checkpoint and validation metrics. For final evaluation, save one prediction row per slide with slide ID, reference label, model, probability, threshold and predicted label. Generate curves and examples from these records. Commit small, reviewed figures and aggregate tables under `report/figures/` and link them in the README. Keep raw WSIs, patient mappings and caches outside Git. Sharing weights is optional.
+Each epoch commits history, logs, the best Transformer checkpoint and paired validation predictions. Run names are unique output directories. Optimizer resumption and final held-out evaluation remain pending. The training command reads train and validation bags. Final metrics, threshold selection, training curves and successful/unsuccessful test examples remain to be produced.
+
+Existing local torchmil files are ignored by Git. The active Modal pipeline sends the requested Kaczmarzyk feature originals directly from Hugging Face into remote scratch.
+
+## Validation status
+
+Local regression checks cover aligned sampling, deterministic reuse without redownload, cleanup after persistence, budget mismatch and missing compact files. A synthetic end-to-end run checked both classifiers, checkpoint and baseline saves, persistent history, logs and validation predictions. A real three-slide Modal pilot initialized both cloud functions and persisted the verified 399-row manifest and settings at Volume /prepared/88392292cf2a0125/. The default huggingface-secret token received HTTP 403 on the first feature download. The alternative hf-token Secret did not expose HF_TOKEN. Original feature arrays remain inaccessible until the account accepts the dataset conditions and the Secret token has permission to read it. The real-data pilot, reuse check, bulk ingestion and GPU execution are pending that access. No model performance is inferred from synthetic checks.
 
 ## Submission and evidence
 

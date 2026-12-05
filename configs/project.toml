@@ -1,7 +1,6 @@
 [data]
-slides = "data/raw"
-metadata = "data/metadata/slides.csv"
-cache = "cache/resnet18"
+root = "data/compact"
+manifest = "data/compact/manifest.csv"
 runs = "runs"
 
 [split]
@@ -11,10 +10,11 @@ expected_official_train = 270
 expected_official_test = 129
 
 [encoder]
-name = "resnet18"
-weights = "IMAGENET1K_V1"
+name = "UNI"
+release = "kaczmarj/camelyon16-uni"
+revision = "4f795b7392aef72bd1098a659cc30d27ab823061"
 frozen = true
-feature_dim = 512
+feature_dim = 1024
 
 [model]
 embedding_dim = 128

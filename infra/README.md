@@ -1,0 +1,94 @@
+# Modal workflow
+
+## Authentication and installation
+
+Use Python 3.11. Run these commands from the repository root.
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+modal setup
+modal profile current
+```
+
+Accept the dataset conditions while signed into the Hugging Face account that owns the token. The published release is gated and requires non-commercial academic use and attribution. Create a read token with access to the dataset. Store it as the environment variable HF_TOKEN in the Modal Secret named `huggingface-secret`. The configured workspace already has a Secret with that name. The token is read only inside the preparation container. [Dataset and conditions](https://huggingface.co/datasets/kaczmarj/camelyon16-uni) · [Modal Secrets](https://modal.com/docs/guide/secrets)
+
+To create the Secret in another workspace, use the Modal dashboard Secrets editor and enter HF_TOKEN there, or create an untracked temporary dotenv file containing HF_TOKEN and run `modal secret create huggingface-secret --from-dotenv /path/to/token.env`. Keep the file outside the repository and delete it after setup.
+
+## Preparation
+
+The pinned dataset revision and encoder dimension live in `configs/project.toml`. CPU preparation defaults to three slides, covering a normal development slide, a positive development slide, and an official test slide.
+
+```bash
+modal run infra/modal_app.py::prepare --limit 3
+```
+
+Each slide downloads directly from Hugging Face into ephemeral Modal container storage. The code verifies source sizes and any available LFS SHA-256, checks embedding/coordinate row alignment, selects up to 1,024 rows without replacement, and atomically saves the compact bag to the named Volume `csc413-camelyon16`. Sampling uses the slide ID and seed, with zero tumour annotation inputs. Coordinates are normalized using the full slide's bounds before selection. Raw coordinates and selected source indices are also retained.
+
+The compact output is re-opened and checked, committed to the Volume, and checked again before the temporary originals are cleaned up. HTTP streaming writes directly to scratch, so the Hugging Face file cache holds no duplicate copy of the original files. A checksum failure or interrupted slide can be retried. Completed slides are verified and reused. An interrupted slide restarts its own two downloads. A single preparation container serializes writes.
+
+The initial pilot successfully checked the release inventory and saved the 399-row manifest under /prepared/88392292cf2a0125/. The existing token then received HTTP 403 on the first embedding. Update the Secret's gated-dataset permissions before rerunning. The alternate hf-token Secret lacks HF_TOKEN.
+
+Repeat the pilot command to verify reuse. Once the pilot has succeeded, ingest the full inventory:
+
+```bash
+modal run --detach infra/modal_app.py::prepare --limit 0
+```
+
+Re-run the same bulk command after an interruption. All 399 official slide labels are checked against the pinned reference, including training filename labels. The feature/coordinate ID sets must match the official reference. The 270 original training slides are stratified by label and centre with split seed 413, producing 216 training and 54 validation slides. All 129 official test slides retain their partition. Patient IDs are absent from these metadata sources, which limits claims about patient independence.
+
+A different patch budget or sampling seed creates a different preparation directory.
+
+```bash
+modal run infra/modal_app.py::prepare --limit 3 --patch-budget 2048 --seed 413
+modal run --detach infra/modal_app.py::prepare --limit 0 --patch-budget 2048 --seed 413
+```
+
+The bulk job verifies the three pilot outputs before proceeding. `progress.json` is a summary at successful job completion. The individual verified bags determine resume progress after interruptions.
+
+## Training
+
+After development and validation bags are prepared, run both models on the same saved selections. The wrapper requests one T4 GPU. Each run name creates a fresh output directory.
+
+```bash
+modal run --detach infra/modal_app.py::train --run-name uni_seed413_trial01 --epochs 10
+```
+
+For a nondefault preparation, pass matching values:
+
+```bash
+modal run --detach infra/modal_app.py::train --run-name uni_2048_trial01 --patch-budget 2048 --seed 413 --epochs 10 --learning-rate 0.0001
+```
+
+The shared loader checks preparation settings and returns the saved features and normalized coordinates. The Transformer uses these rows directly. Logistic regression uses their mean, with training-only standardization. Fixed patch selections are used across epochs. The trainer reads only train and validation bags.
+
+The Volume stores settings and source hashes, the manifest checksum, baseline scaler and coefficients, the best Transformer checkpoint, epoch history, training.log, and paired validation predictions. Files are committed after each epoch and in the wrapper's final cleanup. Training reruns use a new run name. Optimizer resumption and final test evaluation are pending additions.
+
+## Files and results
+
+| Location | Contents |
+|---|---|
+| Local repository | Source, config, requirements, documentation and tests |
+| Local .venv | CLI and development dependencies |
+| Modal ephemeral scratch | One slide's original .pt and .h5 during CPU preparation |
+| Volume /prepared/<settings-id>/ | preparation.json, manifest.csv, slides/<id>.npz, pilot.json, progress.json |
+| Volume /runs/<run-name>/ | Checkpoints, logs, settings and validation predictions |
+
+The settings ID is printed by preparation. It hashes the dataset revision, patch budget, seed, coordinate rule and split settings. Each bag contains features, raw and normalized coordinates, source row indices, original slide bounds and provenance metadata. Source WSIs and tumour masks are unnecessary for these jobs.
+
+Use the CLI to inspect or retrieve small results after a run:
+
+```bash
+modal volume ls csc413-camelyon16 /prepared
+modal volume ls csc413-camelyon16 /runs
+modal volume get csc413-camelyon16 /runs/uni_seed413_trial01/history.csv ./history.csv
+```
+
+Existing local downloads from earlier experiments remain ignored by Git. This workflow transfers the requested Kaczmarzyk features directly to Modal.
+
+Run local regression checks with:
+
+```bash
+PYTHONPATH=src python -m unittest discover -s tests -v
+```
