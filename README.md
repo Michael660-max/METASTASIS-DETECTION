@@ -1,5 +1,7 @@
 # CSC413 · Detecting Metastases in Lymph-Node Slides
 
+**Final report:** [CSC413_Final_Report_Metastasis_Detection.pdf](report/CSC413_Final_Report_Metastasis_Detection.pdf)
+
 ## Introduction
 
 Can a small Transformer recognize metastatic tissue in CAMELYON16 slides more reliably than averaging the same patch features?
@@ -10,18 +12,26 @@ We compare a lightweight spatial Transformer against mean pooling followed by lo
 
 ## Model Architecture
 
+Figure 1 shows the forward pass of both classifiers.
+
 ```mermaid
 flowchart TD
-    A[Released per-slide arrays] --> B[Shared patch selection and aligned coordinates]
-    B --> C[Frozen UNI embeddings: N × 1024 selected features]
-    C --> D[Linear projection: N × 128]
-    B --> E[Normalized x,y coordinates: spatial MLP: N × 128]
-    D --> F[Add vectors per patch and prepend learned CLS]
-    E --> F
-    F --> G[Two masked encoder blocks: four heads: FFN 512]
-    G --> H[CLS: linear 128 to 64: ReLU: linear to 1: sigmoid]
-    C --> I[Mean over selected patches: standardize: logistic regression]
+    A["Released UNI features N × 1024 and coordinates N × 2"] --> B["Fixed annotation-independent selection M ≤ 1024"]
+    B --> C["Linear feature projection M × 128"]
+    B --> D["Full-slide coordinate normalization then MLP 2 → 128 → 128"]
+    B --> E["Mean of selected UNI features"]
+    C --> F["Add appearance and spatial vectors"]
+    D --> F
+    F --> G["Prepend learned CLS token"]
+    G --> H["Two encoder blocks · 4 heads · FFN 512 · dropout 0.1"]
+    H --> I["Final CLS representation"]
+    I --> J["MLP 128 → 64 → 1"]
+    J --> K["Sigmoid · slide metastasis probability"]
+    E --> L["Training-fitted standardizer"]
+    L --> M["Logistic regression · slide probability"]
 ```
+
+**Figure 1. Forward computation of the slide classifier and the baseline.** For each slide, M = min(N, 1024) of its N patches are selected. Each selected UNI feature is projected to 128 dimensions and added to an embedding of the patch's normalized (x, y) coordinate, produced by a small multilayer perceptron (MLP). A learned classification (CLS) token is prepended, two Transformer encoder blocks with a feed-forward network (FFN) of width 512 mix information across patches, and the final CLS vector is mapped to one metastasis probability. The baseline averages the same selected features and applies standardization and logistic regression.
 
 The slide classifier has **553,089 trainable parameters**. Frozen UNI parameters are excluded from this count.
 
@@ -61,6 +71,8 @@ We use the CAMELYON16 dataset, which contains whole-slide images of lymph-node t
 
 Rather than processing the original whole-slide images, we use released patch embeddings extracted with UNI, a pretrained computational pathology foundation model.
 
+The provider cut 128 × 128 µm patches with a modified version of CLAM (Clustering-constrained Attention Multiple-instance Learning; Lu et al., 2021), an open-source whole-slide image toolkit that segments tissue, tiles it into patches and extracts patch features. UNI (Chen et al., 2024) is a ViT-L/16 model, meaning a large Vision Transformer that splits each input image into 16 × 16-pixel pieces. It was pretrained with self-supervision on more than 100 million tissue patches, none from CAMELYON16, and outputs one 1,024-dimensional vector per patch.
+
 - [CAMELYON16 dataset](https://camelyon16.grand-challenge.org/)
 - [Pre-extracted UNI embeddings](https://huggingface.co/datasets/kaczmarj/camelyon16-uni)
 
@@ -82,20 +94,20 @@ Rather than processing the original whole-slide images, we use released patch em
 
 ### Dataset Splits
 
-| Split | Number of Slides |
-|---|---:|
-| Training | 216 |
-| Validation | 54 |
-| Official test | 129 |
-| **Total** | **399** |
+| Split | Normal | Metastatic | Total |
+|---|---:|---:|---:|
+| Training | 127 | 89 | 216 |
+| Validation | 32 | 22 | 54 |
+| Official test | 80 | 49 | 129 |
+| **Total** | **239** | **160** | **399** |
 
-The original development cohort of 270 slides is divided into training and validation partitions. The 129 official test slides are reserved for held-out evaluation.
+The original development cohort of 270 slides is divided 80/20 into training and validation partitions, stratified jointly by label and hospital (centre) code with seed 413. All patches stay with their parent slide. The 129 official test slides are unchanged and reserved for held-out evaluation.
 
 Both classifiers use the same slide partitions. Model selection and classification threshold selection are performed using validation data rather than the official test set.
 
 ### Data Preprocessing
 
-A CPU Modal job downloads one slide at a time, saves a reproducible compact selection to a persistent Volume, and supplies identical selected features to both classifiers.
+A CPU job on Modal (a cloud compute platform) downloads one slide at a time, saves a reproducible compact selection to a persistent Volume, and supplies identical selected features to both classifiers.
 
 The preprocessing pipeline includes:
 
@@ -106,7 +118,7 @@ The preprocessing pipeline includes:
 - Saving compact per-slide feature files.
 - Verifying dataset partitions and feature integrity.
 
-Patch selections remain fixed across training runs to support controlled comparisons. The 399 compact slide outputs occupy approximately 1.56 GiB on Modal.
+No image or stain augmentation is used, because the model operates on frozen precomputed features. Patch selections remain fixed across training runs to support controlled comparisons. The 399 compact slide outputs occupy approximately 1.56 GiB on Modal.
 
 Original slides and feature caches are not committed to this repository.
 
@@ -125,20 +137,22 @@ Run the following commands from the repository root after configuring Modal:
 ```bash
 modal run infra/modal_app.py::prepare --limit 3
 modal run --detach infra/modal_app.py::prepare --limit 0
-modal run --detach infra/modal_app.py::train --run-name uni_seed413_trial01 --epochs 10
+modal run --detach infra/modal_app.py::study      # validation study; produces the final model
+modal run infra/modal_app.py::evaluate            # frozen thresholds, then one official test evaluation
 ```
+
+The exploratory single run below can be repeated with `modal run --detach infra/modal_app.py::train --run-name uni_seed413_trial01 --epochs 10`.
 
 The dataset requires a Hugging Face token with accepted dataset conditions in the Modal Secret `huggingface-secret`.
 
 Bulk preparation verifies the pilot first. A T4 wrapper stores checkpoints, logs and validation predictions in the persistent Volume.
 
-[PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) records the implementation, experimental settings and reproducibility information.
 
 ## Training
 
 ### Optimization
 
-The Transformer is trained using binary cross-entropy with logits and the AdamW optimizer. Validation AUROC is used to select the best checkpoint.
+The Transformer is trained using binary cross-entropy with logits and the AdamW optimizer. Validation AUROC (area under the receiver operating characteristic curve, which measures how well metastatic slides are ranked above normal ones) is used to select the best checkpoint.
 
 | Training Setting | Value |
 |---|---|
@@ -163,7 +177,7 @@ Both classifiers used the same selected patches. Training outputs are saved unde
 
 A subsequent six-run validation study compared two learning rates across three training seeds, with fixed patches and splits.
 
-| Learning Rate | Seed 413 | Seed 414 | Seed 415 | Mean ± Sample SD |
+| Learning Rate | Seed 413 | Seed 414 | Seed 415 | Mean ± Sample Standard Deviation |
 |---|---:|---:|---:|---:|
 | 0.0001 | 0.9247 | 0.9162 | 0.9219 | 0.9209 ± 0.0043 |
 | 0.00003 | 0.8494 | 0.8949 | 0.7699 | 0.8381 ± 0.0633 |
@@ -181,13 +195,15 @@ The study's prespecified rule selects the 0.0001 learning rate and seed-413 chec
 
 The baseline uses C = 1.
 
-[Aggregate study results](report/validation_study.json) and [project context](PROJECT_CONTEXT.md) contain the tuning evidence and limitations.
+[Aggregate study results](report/validation_study.json) contain the tuning evidence.
 
 ### Training Curve
 
-![Transformer training and validation curves](report/figures/training_curve.png)
+Figure 2 shows the training curve of the selected run.
 
-The training curves show training and validation binary cross-entropy and validation AUROC across epochs. Epoch 5 is the selected checkpoint for the final Transformer.
+![Two line plots over 10 epochs. Left: training binary cross-entropy falls from 0.68 to 0.09, while validation binary cross-entropy reaches 0.35 at epoch 5, its minimum of 0.31 at epoch 7, then rises to 0.46 at epoch 10. Right: validation AUROC rises from 0.60 to a peak of 0.925 at epoch 5. A dashed line marks epoch 5.](report/figures/training_curve.png)
+
+**Figure 2. Training behavior of the selected Transformer run.** Left: training and validation binary cross-entropy (BCE). Right: validation AUROC. The dashed line marks epoch 5, the selected checkpoint. Validation loss rising while training loss falls after epoch 5 is consistent with overfitting.
 
 ## Results
 
@@ -195,9 +211,9 @@ The training curves show training and validation binary cross-entropy and valida
 
 AUROC is the primary evaluation metric because it measures how well the model ranks metastatic slides above normal slides independently of a particular classification threshold.
 
-We additionally report accuracy, sensitivity, specificity, precision, F1-score and confusion matrix counts.
+We additionally report accuracy, sensitivity, specificity, precision, F1-score (the harmonic mean of precision and sensitivity) and confusion matrix counts.
 
-Classification thresholds were chosen by maximizing validation F1 before official test inference.
+Classification thresholds were chosen by maximizing validation F1 before official test inference: 0.9293 for the Transformer and 0.0297 for the baseline.
 
 ### Held-out Test Performance
 
@@ -216,13 +232,21 @@ Held-out evaluation is complete on 129 official CAMELYON16 test slides, consisti
 | True negatives | 78 | 49 |
 | False positives | 2 | 31 |
 
-![ROC curves and confusion matrices](report/figures/test_performance.png)
+Figure 3 shows the test-set ROC curves and confusion matrices.
+
+![Left: ROC curves on the 129 test slides; the Transformer curve (AUROC 0.873) lies above the logistic-regression curve (AUROC 0.722). Middle: Transformer confusion matrix with 78 true negatives, 2 false positives, 14 false negatives and 35 true positives. Right: logistic-regression confusion matrix with 49 true negatives, 31 false positives, 14 false negatives and 35 true positives.](report/figures/test_performance.png)
+
+**Figure 3. Test performance comparison.** Receiver operating characteristic (ROC) curves use the saved probabilities for all 129 test slides. Confusion matrices use the validation-selected thresholds; rows are reference labels and columns are predicted labels.
 
 The Transformer reduces false positives substantially while both models miss 14 positive slides at their selected thresholds.
 
 The paired AUROC difference is 0.1513, with a bootstrap 95% confidence interval of 0.0699–0.2424.
 
 [Aggregate test results](report/test_evaluation.json) include thresholds, confidence intervals and provenance.
+
+### Performance in Context
+
+Several factors make this task difficult. Metastases may occupy only a small fraction of a slide, and the 1,024 sampled patches cover about 11% of a median slide, so some tumour tissue may never be sampled. Training also relies on only 216 slides and a frozen encoder. Under these constraints, the Transformer performs well above chance: its 95% bootstrap AUROC interval is 0.7982–0.9395, and the 95% interval for its paired improvement over a baseline with identical features (0.0699–0.2424) excludes zero. However, the 14 missed metastatic slides and the drop from validation AUROC (0.9247) to test AUROC (0.8735) show that the model is not clinically adequate. We hypothesize that the limited patch budget explains most of the missed slides, but we have not tested this directly.
 
 ### Qualitative Test Examples
 
@@ -235,7 +259,7 @@ The following examples are actual predictions from the official held-out test se
 
 **Successful example — test_029**
 
-For test_029, the Transformer score exceeds its frozen threshold of 0.929293, correctly identifying a positive slide that the baseline misses. This demonstrates a concrete case in which the aggregation systems differ despite receiving the same patch appearance features.
+For test_029, the Transformer score exceeds its frozen threshold of 0.9293, correctly identifying a positive slide that the baseline misses. This demonstrates a concrete case in which the aggregation systems differ despite receiving the same patch appearance features.
 
 **Unsuccessful example — test_004**
 
@@ -289,7 +313,7 @@ The data represent a limited benchmark cohort. Stronger evidence would be needed
 
 Reporting a high AUROC without its missed-positive count could encourage over-reliance. We report both the ranking measure and the confusion counts to make the observed limitations visible.
 
-Use of the released embeddings must follow their non-commercial academic licence and attribution requirements. Credentials are stored in a Modal Secret. The repository contains processing and training code, aggregate evidence and documentation. Large feature files and private credentials are kept outside Git.
+Use of the released embeddings must follow their non-commercial academic licence and attribution requirements.
 
 ## Repository Structure
 
@@ -299,13 +323,12 @@ METASTASIS-DETECTION/
 ├── infra/                   # Modal infrastructure
 ├── report/
 │   ├── figures/             # Training and evaluation figures
-│   ├── FINAL_REPORT_DRAFT.md
+│   ├── CSC413_Final_Report_Metastasis_Detection.pdf
 │   ├── validation_study.json
 │   └── test_evaluation.json
 ├── scripts/                 # Preparation, training and evaluation
 ├── src/metastasis/          # Model and feature-processing implementation
 ├── tests/                   # Automated tests
-├── PROJECT_CONTEXT.md
 ├── README.md
 └── requirements.txt
 ```
@@ -324,6 +347,7 @@ The project was completed collaboratively through shared working sessions. All m
 
 - Ehteshami Bejnordi et al. (2017). Diagnostic Assessment of Deep Learning Algorithms for Detection of Lymph Node Metastases in Women With Breast Cancer. JAMA.
 - Chen et al. (2024). Towards a General-Purpose Foundation Model for Computational Pathology. Nature Medicine.
+- Lu et al. (2021). Data-efficient and weakly supervised computational pathology on whole-slide images. Nature Biomedical Engineering. (CLAM)
 - Ilse, Tomczak, and Welling (2018). Attention-Based Deep Multiple Instance Learning. ICML.
 - Shao et al. (2021). TransMIL: Transformer Based Correlated Multiple Instance Learning for Whole Slide Image Classification. NeurIPS.
 - [CAMELYON16 UNI Feature Release](https://huggingface.co/datasets/kaczmarj/camelyon16-uni)
